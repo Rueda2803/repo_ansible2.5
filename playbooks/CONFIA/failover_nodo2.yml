@@ -1,0 +1,47 @@
+---
+- name: Failover de PostgreSQL 18 
+  hosts: node2
+  become: yes
+  gather_facts: no
+
+  vars:
+    pg_service: postgresql-18
+    pg_user: postgres
+    pg_db: postgres
+    prd_host: prd_server
+
+  tasks:
+  - name: "PASO 1 (COB): Consultar último WAL reproducido"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db }}"
+      login_user: "{{ pg_user }}"
+      query: "SELECT pg_last_wal_replay_lsn() AS last_lsn, pg_last_xact_replay_timestamp() AS last_tx_time;"
+    become_user: "{{ pg_user }}"
+    register: cob_wal_status
+
+  - name: Mostrar estado final del WAL recibido en COB
+    ansible.builtin.debug:
+      msg: "Último LSN y Timestamp en COB: {{ cob_wal_status.query_result[0] }}"
+
+  - name: "PASO 2 (COB): Promover instancia COB a nuevo Primario"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db }}"
+      login_user: "{{ pg_user }}"
+      query: "SELECT pg_promote();"
+    become_user: "{{ pg_user }}"
+    register: promote_result
+
+  - name: "PASO 3 (COB): Validar que COB ya no está en modo recuperación (esperado: False)"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db }}"
+      login_user: "{{ pg_user }}"
+      query: "SELECT pg_is_in_recovery() AS in_recovery;"
+    become_user: "{{ pg_user }}"
+    register: recovery_status
+    until: recovery_status.query_result[0].in_recovery == false
+    retries: 10
+    delay: 2
+
+  - name: Confirmación final de nuevo Primario
+    ansible.builtin.debug:
+      msg: "FAILOVER EXITOSO: COB promovido correctamente. pg_is_in_recovery() = {{ recovery_status.query_result[0].in_recovery }}"
