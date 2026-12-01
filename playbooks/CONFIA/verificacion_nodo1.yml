@@ -1,0 +1,49 @@
+---
+- name: Verificar y reiniciar servicio PostgreSQL
+  hosts: node1
+  become: yes
+
+  vars:
+    pg_port: 5432
+    pg_service: postgresql-18
+
+  tasks:
+  - name: 1. Verificar si el puerto 5432 está escuchando inicialmente
+    ansible.builtin.wait_for:
+      host: 127.0.0.1
+      port: "{{ pg_port }}"
+      state: started
+      timeout: 5
+    ignore_errors: yes
+    register: estado_puerto_inicial
+
+  - name: Mostrar estado inicial del puerto
+    ansible.builtin.debug:
+      msg: "El puerto {{ pg_port }} está {{ 'ACTIVO' if estado_puerto_inicial is succeeded else 'INACTIVO o inaccesible' }} antes del reinicio."
+
+  - name: 2. Obtener el estado de los servicios del sistema
+    ansible.builtin.service_facts:
+
+
+  - name: Verificar si el servicio de PostgreSQL está activo y ejecutándose
+    ansible.builtin.debug:
+      msg: >-
+        El servicio {{ pg_service }} está actualmente: {{ ansible_facts.services[pg_service + '.service'].state | default('NO ENCONTRADO') }}
+
+  - name: 3. Reiniciar el servicio de PostgreSQL
+    ansible.builtin.service:
+      name: "{{ pg_service }}"
+      state: restarted
+
+  - name: 4. Validar nuevamente que el puerto 5432 esté arriba tras el reinicio
+    ansible.builtin.wait_for:
+      host: 127.0.0.1
+      port: "{{ pg_port }}"
+      state: started
+      delay: 2 # Espera 2 segundos antes de empezar a comprobar
+      timeout: 30 # Falla el playbook si tras 30 segundos el puerto no levanta
+    register: estado_puerto_final
+
+  - name: Confirmación final
+    ansible.builtin.debug:
+      msg: "Éxito: PostgreSQL reiniciado y el puerto {{ pg_port }} está arriba y escuchando."
