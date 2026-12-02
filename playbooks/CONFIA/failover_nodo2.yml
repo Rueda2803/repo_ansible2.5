@@ -6,13 +6,14 @@
 
   vars:
     pg_service: postgresql-18
+    pg_db_user: keycloak
     pg_user: postgres
     pg_db: keycloak
 
   tasks:
   - name: "PASO 1 (COB): Consultar último WAL reproducido"
     community.postgresql.postgresql_query:
-      login_db: "{{ pg_db }}"
+      login_db: "{{ pg_db_user }}"
       login_user: "{{ pg_user }}"
       query: "SELECT pg_last_wal_replay_lsn() AS last_lsn, pg_last_xact_replay_timestamp() AS last_tx_time;"
     become_user: "{{ pg_user }}"
