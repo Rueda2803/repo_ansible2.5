@@ -1,0 +1,11 @@
+---
+- name: Reiniciar timer de monitoreo de puerto en RHEL
+  hosts: localhost
+  become: yes
+  tasks:
+  - name: Habilitar e iniciar el timer en RHEL
+    ansible.builtin.systemd_service:
+      name: port-monitor.timer
+      enabled: yes
+      state: started
+      daemon_reload: yes
