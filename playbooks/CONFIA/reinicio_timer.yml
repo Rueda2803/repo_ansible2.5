@@ -1,6 +1,6 @@
 ---
 - name: Reiniciar timer de monitoreo de puerto en RHEL
-  hosts: localhost
+  hosts: monitor_server
   become: yes
   tasks:
   - name: Habilitar e iniciar el timer en RHEL
