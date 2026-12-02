@@ -44,6 +44,13 @@
       timeout: 30 # Falla el playbook si tras 30 segundos el puerto no levanta
     register: estado_puerto_final
 
+  - name: Habilitar e iniciar el timer en RHEL
+    ansible.builtin.systemd_service:
+      name: port-monitor.timer
+      enabled: yes
+      state: started
+      daemon_reload: yes
+
   - name: Confirmación final
     ansible.builtin.debug:
       msg: "Éxito: PostgreSQL reiniciado y el puerto {{ pg_port }} está arriba y escuchando."
