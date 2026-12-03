@@ -7,22 +7,23 @@
   vars:
     pg_service: postgresql-18
     pg_db_user: postgres
-    pg_user: postgres
+    pg_admin: postgres
     pg_db: keycloak
+    pg_user: keycloak
 
   tasks:
   - name: "PASO 1 (PRD): Restaurar las conexiones a la base de datos Keycloak"
     ansible.builtin.command: 
       cmd: '/usr/pgsql-18/bin/psql -d postgres -c "ALTER DATABASE keycloak ALLOW_CONNECTIONS true;"'
-    become_user: "{{ pg_user }}"
+    become_user: "{{ pg_admin }}"
     register: conexion_result
 
   - name: "PASO 2 (PRD): Restaurar disponibilidad de la base de datos Keycloak"
     community.postgresql.postgresql_query:
       login_db: "{{ pg_db }}"
-      login_user: "{{ pg_user }}"
+      login_user: "{{ pg_admin }}"
       query: "ALTER ROLE keycloak LOGIN;"
-    become_user: "{{ pg_user }}"
+    become_user: "{{ pg_admin }}"
     register: restauracion_result
 
   - name: "PASO 3 (PRD): Validar que la base de datos responde"
@@ -30,7 +31,7 @@
       login_db: "{{ pg_db }}"
       login_user: "{{ pg_user }}"
       query: "SELECT 1::text AS resultado;"
-    become_user: "{{ pg_user }}"
+    become_user: "{{ pg_admin }}"
     register: consulta_result
 
   - name: Validar resultado del PASO 3
@@ -45,7 +46,7 @@
       login_db: "{{ pg_db }}"
       login_user: "{{ pg_user }}"
       query: "SELECT CASE WHEN pg_is_in_recovery() THEN 't' ELSE 'f' END AS resultado;"
-    become_user: "{{ pg_user }}"
+    become_user: "{{ pg_admin }}"
     register: primario_result
 
   - name: Validar resultado del PASO 4
@@ -60,7 +61,7 @@
       login_db: "{{ pg_db }}"
       login_user: "{{ pg_db_user }}"
       query: "SELECT current_database() || '|' || current_user AS resultado;"
-    become_user: "{{ pg_user }}"
+    become_user: "{{ pg_admin }}"
     register: user_status
 
   - name: Validar resultado del PASO 5
