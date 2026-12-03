@@ -1,0 +1,26 @@
+---
+- name: Stop de BD en PostgreSQL 18
+  hosts: node1
+  become: yes
+  gather_facts: no
+  vars:
+    pg_port: 5432
+    pg_service: postgresql-18
+  tasks:
+  - name: 1. Obtener el estado de los servicios del sistema
+    ansible.builtin.service_facts:
+
+
+  - name: Verificar si el servicio de PostgreSQL está activo y ejecutándose
+    ansible.builtin.debug:
+      msg: >-
+        El servicio {{ pg_service }} está actualmente: {{ ansible_facts.services[pg_service + '.service'].state | default('NO ENCONTRADO') }}
+
+  - name: 2. Detener el servicio de PostgreSQL
+    ansible.builtin.service:
+      name: "{{ pg_service }}"
+      state: stopped
+
+  - name: 3. Notificar que el servicio ha sido detenido
+    ansible.builtin.debug:
+      msg: "Éxito: Servicio {{ pg_service }} detenido correctamente."
