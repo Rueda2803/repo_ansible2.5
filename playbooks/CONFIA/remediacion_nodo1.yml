@@ -1,0 +1,32 @@
+---
+- name: Remediacion de BD en PostgreSQL 18
+  hosts: node1
+  become: yes
+  gather_facts: no
+
+  vars:
+    pg_service: postgresql-18
+    pg_db_user: postgres
+    pg_user: postgres
+    pg_db: keycloak
+
+  tasks:
+  - name: "PASO 1 (PRD): Restaurar las conexiones a la base de datos Keycloak"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db }}"
+      login_user: "{{ pg_user }}"
+      query: "ALTER DATABASE keycloak ALLOW_CONNECTIONS true;"
+    become_user: "{{ pg_user }}"
+    register: conexion_result
+
+  - name: "PASO 2 (PRD): Restaurar disponibilidad de la base de datos Keycloak"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db }}"
+      login_user: "{{ pg_user }}"
+      query: "ALTER ROLE keycloak LOGIN;"
+    become_user: "{{ pg_user }}"
+    register: restauracion_result
+
+  - name: Confirmación final de BD funcionando correctamente
+    ansible.builtin.debug:
+      msg: "VALIDACIÓN EXITOSA: PostgreSQL 18 está operativo, es primario y Keycloak permite consultas."

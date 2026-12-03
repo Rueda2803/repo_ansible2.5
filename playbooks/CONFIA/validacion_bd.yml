@@ -1,0 +1,62 @@
+---
+- name: Verificación de BD en PostgreSQL 18
+  hosts: node1
+  become: yes
+  gather_facts: no
+
+  vars:
+    pg_service: postgresql-18
+    pg_db_user: keycloak
+    pg_user: postgres
+    pg_db: keycloak
+
+  tasks:
+    - name: "PASO 1 (PRD): Validar que la base de datos responde"
+      community.postgresql.postgresql_query:
+        login_db: "{{ pg_db }}"
+        login_user: "{{ pg_user }}"
+        query: "SELECT 1::text AS resultado;"
+      become_user: "{{ pg_user }}"
+      register: consulta_result
+
+    - name: Validar resultado del PASO 1
+      ansible.builtin.assert:
+        that:
+          - consulta_result.query_result[0].resultado | string == '1'
+        fail_msg: "ERROR: PostgreSQL no devolvió el resultado esperado (1)."
+        success_msg: "PASO 1 EXITOSO: Resultado obtenido = 1"
+
+    - name: "PASO 2 (PRD): Validar que PostgreSQL continúa como primario"
+      community.postgresql.postgresql_query:
+        login_db: "{{ pg_db }}"
+        login_user: "{{ pg_user }}"
+        query: "SELECT CASE WHEN pg_is_in_recovery() THEN 't' ELSE 'f' END AS resultado;"
+      become_user: "{{ pg_user }}"
+      register: primario_result
+
+    - name: Validar resultado del PASO 2
+      ansible.builtin.assert:
+        that:
+          - primario_result.query_result[0].resultado == 'f'
+        fail_msg: "ERROR: PostgreSQL no está funcionando como primario. Resultado diferente de f."
+        success_msg: "PASO 2 EXITOSO: PostgreSQL está funcionando como primario (f)"
+
+    - name: "PASO 3 (PRD): Validar usuario y base de datos Keycloak"
+      community.postgresql.postgresql_query:
+        login_db: "{{ pg_db }}"
+        login_user: "{{ pg_db_user }}"
+        query: "SELECT current_database() || '|' || current_user AS resultado;"
+      become_user: "{{ pg_user }}"
+      register: user_status
+
+    - name: Validar resultado del PASO 3
+      ansible.builtin.assert:
+        that:
+          - user_status.query_result[0].resultado == 'keycloak|keycloak'
+        fail_msg: "ERROR: El usuario o la base de datos no coinciden con los valores esperados."
+        success_msg: "PASO 3 EXITOSO: keycloak|keycloak"
+
+
+    - name: Confirmación final de BD funcionando correctamente
+      ansible.builtin.debug:
+        msg: "VALIDACIÓN EXITOSA: PostgreSQL 18 está operativo, es primario y Keycloak permite consultas."
