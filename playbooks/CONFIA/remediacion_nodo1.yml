@@ -12,10 +12,7 @@
 
   tasks:
   - name: "PASO 1 (PRD): Restaurar las conexiones a la base de datos Keycloak"
-    community.postgresql.postgresql_query:
-      login_db: "{{ pg_db }}"
-      login_user: "{{ pg_user }}"
-      query: "ALTER DATABASE keycloak ALLOW_CONNECTIONS true;"
+    community.builtin.command: /usr/pgsql-18/bin/psql -d postgres -c "ALTER DATABASE keycloak ALLOW_CONNECTIONS true;"
     become_user: "{{ pg_user }}"
     register: conexion_result
 
