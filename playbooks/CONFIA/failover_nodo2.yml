@@ -11,7 +11,19 @@
     pg_db: keycloak
 
   tasks:
-  - name: "PASO 1 (COB): Consultar último WAL reproducido"
+  - name: "PASO 1 (COB): Valida que la base de datos este en modo recuperación (esperado: True)"
+    community.postgresql.postgresql_query:
+      login_db: "{{ pg_db_user }}"
+      login_user: "{{ pg_user }}"
+      query: "SELECT pg_is_in_recovery()"
+    become_user: "{{ pg_user }}"
+    register: recovery_status
+
+  - name: Confirmación de modo stand-by de DB
+    ansible.builtin.debug:
+      msg: "Resultado: {{ recovery_status.query_result[0].in_recovery }}"
+ 
+  - name: "PASO 2 (COB): Consultar último WAL reproducido"
     community.postgresql.postgresql_query:
       login_db: "{{ pg_db_user }}"
       login_user: "{{ pg_user }}"
@@ -23,7 +35,7 @@
     ansible.builtin.debug:
       msg: "Último LSN y Timestamp en COB: {{ cob_wal_status.query_result[0] }}"
 
-  - name: "PASO 2 (COB): Promover instancia COB a nuevo Primario"
+  - name: "PASO 3 (COB): Promover instancia COB a nuevo Primario"
     community.postgresql.postgresql_query:
       login_db: "{{ pg_db_user }}"
       login_user: "{{ pg_user }}"
@@ -31,7 +43,7 @@
     become_user: "{{ pg_user }}"
     register: promote_result
 
-  - name: "PASO 3 (COB): Validar que COB ya no está en modo recuperación (esperado: False)"
+  - name: "PASO 4 (COB): Validar que COB ya no está en modo recuperación (esperado: False)"
     community.postgresql.postgresql_query:
       login_db: "{{ pg_db_user }}"
       login_user: "{{ pg_user }}"
