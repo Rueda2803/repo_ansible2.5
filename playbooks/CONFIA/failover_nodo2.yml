@@ -18,6 +18,9 @@
       query: "SELECT pg_is_in_recovery() AS recover_mode"
     become_user: "{{ pg_user }}"
     register: recovery_status
+    until: recovery_status.query_result[0].recover_mode == true
+    retries: 10
+    delay: 2
 
   - name: Confirmación de modo stand-by de DB
     ansible.builtin.debug:
