@@ -15,13 +15,13 @@
     community.postgresql.postgresql_query:
       login_db: "{{ pg_db_user }}"
       login_user: "{{ pg_user }}"
-      query: "SELECT pg_is_in_recovery()"
+      query: "SELECT pg_is_in_recovery() AS recover_mode"
     become_user: "{{ pg_user }}"
     register: recovery_status
 
   - name: Confirmación de modo stand-by de DB
     ansible.builtin.debug:
-      msg: "Resultado: {{ recovery_status.query_result[0].in_recovery }}"
+      msg: "Resultado: {{ recovery_status.query_result[0].recover_mode }}"
  
   - name: "PASO 2 (COB): Consultar último WAL reproducido"
     community.postgresql.postgresql_query:
