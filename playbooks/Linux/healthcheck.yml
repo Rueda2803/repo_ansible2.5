@@ -1,12 +1,11 @@
 ---
-- name: Health Check con gráficas y exportación a PDF local
-  hosts: all
+- name: Health Check en Oracle Linux 9 con gráficas en HTML
+  hosts: wall
   gather_facts: yes
   become: yes
 
   vars:
     local_html_path: "/tmp/healthcheck_{{ inventory_hostname }}_{{ ansible_date_time.date }}.html"
-    local_pdf_path: "/tmp/healthcheck_{{ inventory_hostname }}_{{ ansible_date_time.date }}.pdf"
 
   tasks:
     - name: Obtener porcentaje de uso de CPU
@@ -41,23 +40,10 @@
       ansible.builtin.set_fact:
         nginx_status: "{{ ansible_facts.services['nginx.service'].state | default('no_instalado') }}"
 
-    - name: Generar reporte HTML directamente en /tmp local
+    - name: Generar reporte HTML con gráficas en /tmp
       ansible.builtin.template:
         src: templates/report.html.j2
         dest: "{{ local_html_path }}"
         mode: '0644'
-      delegate_to: localhost
-      become: no
-
-    - name: Instalar weasyprint en el Execution Environment actual
-      ansible.builtin.pip:
-        name: weasyprint
-        executable: pip3
-      delegate_to: localhost
-      become: no
-
-    - name: Convertir HTML a PDF dentro del Execution Environment
-      ansible.builtin.command: >
-        {{ ansible_playbook_python }} -m weasyprint {{ local_html_path }} {{ local_pdf_path }}
       delegate_to: localhost
       become: no
