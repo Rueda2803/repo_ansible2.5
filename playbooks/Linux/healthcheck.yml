@@ -51,6 +51,6 @@
 
     - name: Convertir HTML a PDF en el servidor local (usando WeasyPrint o Chromium)
       ansible.builtin.command: >
-        weasyprint {{ local_html_path }} {{ local_pdf_path }}
+        /usr/local/bin/weasyprint {{ local_html_path }} {{ local_pdf_path }}
       delegate_to: localhost
       become: no
