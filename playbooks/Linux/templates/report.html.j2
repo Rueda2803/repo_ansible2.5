@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Health Check - {{ inventory_hostname }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; color: #333; margin: 20px; }
+        .container { max-width: 900px; margin: auto; }
+        h1 { color: #c74634; border-bottom: 2px solid #c74634; padding-bottom: 8px; }
+        h2 { color: #2c3e50; margin-top: 25px; font-size: 1.1em; }
+        .meta { background: #f4f6f9; padding: 12px; border-radius: 5px; margin-bottom: 20px; font-size: 0.9em; }
+        
+        /* Estilos para las gráficas de barras */
+        .metric-box { margin-bottom: 15px; }
+        .metric-label { font-weight: bold; margin-bottom: 5px; display: flex; justify-content: space-between; }
+        .progress-bg { width: 100%; background-color: #e0e0e0; border-radius: 6px; overflow: hidden; height: 22px; }
+        .progress-bar { height: 100%; text-align: right; padding-right: 8px; color: white; font-weight: bold; font-size: 0.85em; line-height: 22px; }
+        
+        /* Colores dinámicos según umbral */
+        .bar-ok { background-color: #28a745; }
+        .bar-warn { background-color: #ffc107; color: #333; }
+        .bar-crit { background-color: #dc3545; }
+
+        .badge { padding: 4px 8px; border-radius: 4px; color: #fff; font-weight: bold; }
+        .bg-ok { background-color: #28a745; }
+        .bg-err { background-color: #dc3545; }
+        pre { background: #f8f9fa; border: 1px solid #ddd; padding: 12px; border-radius: 4px; font-size: 0.8em; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Health Check - {{ inventory_hostname }}</h1>
+    
+    <div class="meta">
+        <strong>IP:</strong> {{ ansible_default_ipv4.address | default('N/A') }} |
+        <strong>SO:</strong> {{ ansible_distribution }} {{ ansible_distribution_version }} |
+        <strong>Fecha:</strong> {{ ansible_date_time.date }} {{ ansible_date_time.time }} |
+        <strong>Nginx:</strong> 
+        {% if nginx_status == 'active' %}
+            <span class="badge bg-ok">ACTIVO</span>
+        {% else %}
+            <span class="badge bg-err">{{ nginx_status | upper }}</span>
+        {% endif %}
+    </div>
+
+    <h2>1. Gráfica de Uso de Recursos</h2>
+
+    {# Barra de CPU #}
+    {% set cpu = cpu_pct.stdout | float %}
+    <div class="metric-box">
+        <div class="metric-label"><span>Uso de CPU</span><span>{{ cpu }}%</span></div>
+        <div class="progress-bg">
+            <div class="progress-bar {{ 'bar-crit' if cpu > 85 else ('bar-warn' if cpu > 70 else 'bar-ok') }}" style="width: {{ cpu }}%;">
+                {{ cpu }}%
+            </div>
+        </div>
+    </div>
+
+    {# Barra de RAM #}
+    {% set ram = ram_pct.stdout | float %}
+    <div class="metric-box">
+        <div class="metric-label"><span>Uso de Memoria RAM</span><span>{{ ram }}%</span></div>
+        <div class="progress-bg">
+            <div class="progress-bar {{ 'bar-crit' if ram > 85 else ('bar-warn' if ram > 70 else 'bar-ok') }}" style="width: {{ ram }}%;">
+                {{ ram }}%
+            </div>
+        </div>
+    </div>
+
+    {# Barra de Disco Raíz #}
+    {% set disk = disk_root_pct.stdout | float %}
+    <div class="metric-box">
+        <div class="metric-label"><span>Uso de Disco Raíz (/)</span><span>{{ disk }}%</span></div>
+        <div class="progress-bg">
+            <div class="progress-bar {{ 'bar-crit' if disk > 85 else ('bar-warn' if disk > 75 else 'bar-ok') }}" style="width: {{ disk }}%;">
+                {{ disk }}%
+            </div>
+        </div>
+    </div>
+
+    <h2>2. Detalle de Filesystems</h2>
+    <pre>{{ disk_out.stdout }}</pre>
+
+    <h2>3. Top 10 Procesos</h2>
+    <pre>{{ proc_out.stdout }}</pre>
+</div>
+</body>
+</html>
