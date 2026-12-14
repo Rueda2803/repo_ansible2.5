@@ -9,7 +9,7 @@
         - git
         - curl
         - vim
-      state: present
+      state: latest
 
   - name: Verificar la instalación de los paquetes
     ansible.builtin.shell: "rpm -q git curl vim"
