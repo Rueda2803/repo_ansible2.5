@@ -1,6 +1,6 @@
 ---
 - name: Health Check en Oracle Linux 9 con gráficas en HTML
-  hosts: wall
+  hosts: all
   gather_facts: yes
   become: yes
 
