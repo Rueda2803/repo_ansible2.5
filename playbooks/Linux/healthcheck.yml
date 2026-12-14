@@ -1,6 +1,6 @@
 ---
 - name: Health Check con gráficas y exportación a PDF local
-  hosts: webservers
+  hosts: all
   gather_facts: yes
   become: yes
 
