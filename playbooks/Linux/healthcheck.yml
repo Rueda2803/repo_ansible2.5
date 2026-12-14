@@ -49,8 +49,15 @@
       delegate_to: localhost
       become: no
 
-    - name: Convertir HTML a PDF en el servidor local (usando WeasyPrint o Chromium)
+    - name: Instalar weasyprint en el Execution Environment actual
+      ansible.builtin.pip:
+        name: weasyprint
+        executable: pip3
+      delegate_to: localhost
+      become: no
+
+    - name: Convertir HTML a PDF dentro del Execution Environment
       ansible.builtin.command: >
-        /usr/local/bin/weasyprint {{ local_html_path }} {{ local_pdf_path }}
+        {{ ansible_playbook_python }} -m weasyprint {{ local_html_path }} {{ local_pdf_path }}
       delegate_to: localhost
       become: no
