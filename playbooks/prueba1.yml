@@ -1,8 +1,0 @@
----
-- name: Despliegue de mensaje de nodo 1
-  hosts: localhost
-  connection: local
-  tasks:
-    - name: Print Hello World
-      ansible.builtin.debug:
-        msg: "{{ mensaje_nodo1 }}"
