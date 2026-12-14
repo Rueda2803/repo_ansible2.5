@@ -1,0 +1,615 @@
+
+---
+- name: Infrastructure Health Check and PDF Report
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    report_dir: /tmp/
+    python_venv: /opt/healthcheck/venv/bin/python
+
+    warning_threshold: 80
+    critical_threshold: 90
+
+    excluded_filesystems:
+      - tmpfs
+      - devtmpfs
+      - overlay
+      - squashfs
+      - proc
+      - sysfs
+      - cgroup
+      - cgroup2
+
+  tasks:
+
+    # =====================================================
+    # 1. VALIDAR DEPENDENCIAS
+    # =====================================================
+
+    - name: Validate Python virtual environment
+      ansible.builtin.stat:
+        path: "{{ python_venv }}"
+      register: python_check
+
+    - name: Fail if Python virtual environment is missing
+      ansible.builtin.fail:
+        msg: >-
+          No se encuentra el entorno virtual {{ python_venv }}.
+          Instala Python, Matplotlib y ReportLab antes de ejecutar
+          el Health Check.
+      when: not python_check.stat.exists
+
+    - name: Validate Python libraries
+      ansible.builtin.command:
+        cmd: "{{ python_venv }} -c 'import matplotlib, reportlab'"
+      changed_when: false
+
+    - name: Create report directory
+      ansible.builtin.file:
+        path: "{{ report_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    # =====================================================
+    # 2. CPU HEALTH CHECK
+    # =====================================================
+
+    - name: Measure CPU utilization
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import time
+
+        def read_cpu():
+            with open('/proc/stat') as f:
+                values = list(map(int, f.readline().split()[1:]))
+
+            idle = values[3] + values[4]
+            total = sum(values)
+
+            return idle, total
+
+        idle1, total1 = read_cpu()
+
+        time.sleep(1)
+
+        idle2, total2 = read_cpu()
+
+        total = total2 - total1
+        idle = idle2 - idle1
+
+        usage = ((total - idle) / total) * 100 if total else 0
+
+        print(round(usage, 2))
+        PY
+      register: cpu_result
+      changed_when: false
+
+    - name: Store CPU utilization
+      ansible.builtin.set_fact:
+        cpu_usage: "{{ cpu_result.stdout | float }}"
+
+    # =====================================================
+    # 3. RAM HEALTH CHECK
+    # =====================================================
+
+    - name: Calculate RAM utilization
+      ansible.builtin.set_fact:
+        ram_total: "{{ ansible_memtotal_mb | int }}"
+        ram_used: "{{ ansible_memory_mb.real.used | int }}"
+        ram_free: "{{ ansible_memory_mb.real.free | int }}"
+        ram_usage: >-
+          {{
+            (
+              (ansible_memory_mb.real.used | float /
+               ansible_memtotal_mb | float) * 100
+            ) | round(2)
+          }}
+
+    # =====================================================
+    # 4. FILESYSTEM HEALTH CHECK
+    # =====================================================
+
+    - name: Collect filesystem information
+      ansible.builtin.set_fact:
+        disk_report: >-
+          {{
+            ansible_mounts
+            | rejectattr('fstype', 'in', excluded_filesystems)
+            | selectattr('size_total', 'gt', 0)
+            | list
+          }}
+
+    # =====================================================
+    # 5. LOAD AVERAGE AND UPTIME
+    # =====================================================
+
+    - name: Collect system load and uptime
+      ansible.builtin.set_fact:
+        load_1: "{{ ansible_loadavg['1m'] }}"
+        load_5: "{{ ansible_loadavg['5m'] }}"
+        load_15: "{{ ansible_loadavg['15m'] }}"
+        uptime_hours: >-
+          {{ (ansible_uptime_seconds | float / 3600) | round(2) }}
+
+    # =====================================================
+    # 6. NGINX HEALTH CHECK
+    # =====================================================
+
+    - name: Collect service information
+      ansible.builtin.service_facts:
+
+    - name: Check Nginx installation and version
+      ansible.builtin.command:
+        cmd: nginx -v
+      register: nginx_version_result
+      changed_when: false
+      failed_when: false
+
+    - name: Identify Nginx service
+      ansible.builtin.set_fact:
+        nginx_installed: "{{ nginx_version_result.rc == 0 }}"
+        nginx_version: >-
+          {{
+            nginx_version_result.stderr
+            | default(nginx_version_result.stdout, true)
+            | default('Not installed', true)
+          }}
+        nginx_service: >-
+          {{
+            ansible_facts.services.get(
+              'nginx.service',
+              ansible_facts.services.get('nginx', {})
+            )
+          }}
+
+    - name: Set Nginx status
+      ansible.builtin.set_fact:
+        nginx_state: "{{ nginx_service.get('state', 'not-found') }}"
+        nginx_enabled: "{{ nginx_service.get('status', 'unknown') }}"
+
+    # =====================================================
+    # 7. BUILD REPORT DATA
+    # =====================================================
+
+    - name: Build Health Check information
+      ansible.builtin.set_fact:
+        report_data:
+          hostname: "{{ ansible_hostname }}"
+          fqdn: "{{ ansible_fqdn }}"
+          os: "{{ ansible_distribution }} {{ ansible_distribution_version }}"
+          kernel: "{{ ansible_kernel }}"
+          architecture: "{{ ansible_architecture }}"
+          ip: "{{ ansible_default_ipv4.address | default('N/A') }}"
+          date: "{{ ansible_date_time.iso8601 }}"
+
+          cpu: "{{ cpu_usage | float }}"
+          ram_total: "{{ ram_total | int }}"
+          ram_used: "{{ ram_used | int }}"
+          ram_free: "{{ ram_free | int }}"
+          ram_percent: "{{ ram_usage | float }}"
+
+          load_1: "{{ load_1 }}"
+          load_5: "{{ load_5 }}"
+          load_15: "{{ load_15 }}"
+          uptime: "{{ uptime_hours }}"
+
+          nginx_installed: "{{ nginx_installed }}"
+          nginx_version: "{{ nginx_version | trim }}"
+          nginx_state: "{{ nginx_state }}"
+          nginx_enabled: "{{ nginx_enabled }}"
+
+          warning_threshold: "{{ warning_threshold }}"
+          critical_threshold: "{{ critical_threshold }}"
+
+          disks: "{{ disk_report }}"
+
+    - name: Save Health Check data
+      ansible.builtin.copy:
+        content: "{{ report_data | to_nice_json }}"
+        dest: "{{ report_dir }}/healthcheck_data.json"
+        owner: root
+        group: root
+        mode: '0644'
+
+    # =====================================================
+    # 8. CREATE PYTHON PDF GENERATOR
+    # =====================================================
+
+    - name: Create PDF generation script
+      ansible.builtin.copy:
+        dest: "{{ report_dir }}/generate_report.py"
+        owner: root
+        group: root
+        mode: '0755'
+        content: |
+          import json
+          import os
+          import html
+
+          import matplotlib
+          matplotlib.use('Agg')
+          import matplotlib.pyplot as plt
+
+          from reportlab.lib import colors
+          from reportlab.lib.pagesizes import A4
+          from reportlab.lib.styles import getSampleStyleSheet
+          from reportlab.platypus import (
+              SimpleDocTemplate,
+              Paragraph,
+              Spacer,
+              Table,
+              TableStyle,
+              Image
+          )
+          from reportlab.lib.units import cm
+
+          BASE = os.path.dirname(os.path.abspath(__file__))
+
+          with open(os.path.join(BASE, 'healthcheck_data.json')) as f:
+              d = json.load(f)
+
+          PDF = os.path.join(
+              BASE,
+              'healthcheck_' + d['hostname'] + '.pdf'
+          )
+
+          styles = getSampleStyleSheet()
+          story = []
+
+          WARNING = float(d['warning_threshold'])
+          CRITICAL = float(d['critical_threshold'])
+
+          def safe(value):
+              return html.escape(str(value))
+
+          def section(title):
+              story.append(Spacer(1, 12))
+              story.append(Paragraph(
+                  '<b>' + safe(title) + '</b>',
+                  styles['Heading2']
+              ))
+              story.append(Spacer(1, 6))
+
+          def make_table(data, widths=None):
+              t = Table(data, colWidths=widths, repeatRows=1)
+
+              t.setStyle(TableStyle([
+                  ('BACKGROUND', (0,0), (-1,0),
+                   colors.HexColor('#263B5A')),
+                  ('TEXTCOLOR', (0,0), (-1,0), colors.white),
+                  ('GRID', (0,0), (-1,-1), 0.4, colors.grey),
+                  ('PADDING', (0,0), (-1,-1), 7),
+                  ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                  ('ROWBACKGROUNDS', (0,1), (-1,-1),
+                   [colors.white, colors.HexColor('#EDF2F7')])
+              ]))
+
+              story.append(t)
+
+          def resource_status(value):
+              if value >= CRITICAL:
+                  return 'CRITICAL'
+              elif value >= WARNING:
+                  return 'WARNING'
+              return 'HEALTHY'
+
+          cpu = float(d['cpu'])
+          ram = float(d['ram_percent'])
+
+          disks = d['disks']
+
+          disk_values = []
+
+          for disk in disks:
+              total = int(disk['size_total'])
+              available = int(disk['size_available'])
+
+              used = total - available
+              percentage = (used / total) * 100 if total else 0
+
+              disk_values.append({
+                  'mount': disk['mount'],
+                  'fstype': disk['fstype'],
+                  'total': total,
+                  'used': used,
+                  'available': available,
+                  'percentage': round(percentage, 2)
+              })
+
+          # Overall health
+
+          all_resources = [cpu, ram] + [
+              x['percentage'] for x in disk_values
+          ]
+
+          overall = 'HEALTHY'
+
+          if any(x >= CRITICAL for x in all_resources):
+              overall = 'CRITICAL'
+          elif any(x >= WARNING for x in all_resources):
+              overall = 'WARNING'
+
+          if not d['nginx_installed'] or d['nginx_state'] != 'running':
+              overall = 'CRITICAL'
+
+          # Document
+
+          doc = SimpleDocTemplate(
+              PDF,
+              pagesize=A4,
+              rightMargin=1.5*cm,
+              leftMargin=1.5*cm,
+              topMargin=1.5*cm,
+              bottomMargin=1.5*cm
+          )
+
+          story.append(Paragraph(
+              '<b>INFRASTRUCTURE HEALTH CHECK</b>',
+              styles['Title']
+          ))
+
+          story.append(Paragraph(
+              'Reporte de estado de infraestructura',
+              styles['Normal']
+          ))
+
+          story.append(Spacer(1, 15))
+
+          # 1. Executive Summary
+
+          section('1. Executive Summary')
+
+          make_table([
+              ['General Status', 'Execution Date'],
+              [overall, safe(d['date'])]
+          ])
+
+          # 2. Server information
+
+          section('2. Server Information')
+
+          make_table([
+              ['Parameter', 'Value'],
+              ['Hostname', safe(d['hostname'])],
+              ['FQDN', safe(d['fqdn'])],
+              ['Operating System', safe(d['os'])],
+              ['Kernel', safe(d['kernel'])],
+              ['Architecture', safe(d['architecture'])],
+              ['IP Address', safe(d['ip'])],
+              ['Uptime (hours)', safe(d['uptime'])]
+          ])
+
+          # 3. Resource utilization
+
+          section('3. Resource Utilization')
+
+          make_table([
+              ['Resource', 'Utilization', 'Status'],
+              ['CPU', f'{cpu}%', resource_status(cpu)],
+              ['RAM', f'{ram}%', resource_status(ram)]
+          ])
+
+          # CPU and RAM chart
+
+          fig, ax = plt.subplots(figsize=(7, 3.5))
+
+          bars = ax.bar(
+              ['CPU', 'RAM'],
+              [cpu, ram]
+          )
+
+          ax.set_ylim(0, 100)
+          ax.set_ylabel('Utilization (%)')
+          ax.set_title('VM Resource Utilization')
+
+          ax.axhline(WARNING, linestyle='--', label='Warning')
+          ax.axhline(CRITICAL, linestyle=':', label='Critical')
+
+          ax.bar_label(bars, fmt='%.1f%%')
+          ax.legend()
+          fig.tight_layout()
+
+          chart = os.path.join(BASE, 'resources.png')
+          fig.savefig(chart, dpi=140)
+          plt.close(fig)
+
+          story.append(Spacer(1, 10))
+          story.append(Image(
+              chart,
+              width=16*cm,
+              height=8*cm
+          ))
+
+          story.append(Paragraph(
+              'RAM total: ' + safe(d['ram_total']) + ' MB | ' +
+              'RAM used: ' + safe(d['ram_used']) + ' MB | ' +
+              'RAM free: ' + safe(d['ram_free']) + ' MB',
+              styles['Normal']
+          ))
+
+          # 4. Filesystem utilization
+
+          section('4. Filesystem Utilization')
+
+          disk_table = [[
+              'Mountpoint',
+              'Filesystem',
+              'Total GB',
+              'Used GB',
+              'Free GB',
+              'Used %'
+          ]]
+
+          for disk in disk_values:
+              disk_table.append([
+                  safe(disk['mount']),
+                  safe(disk['fstype']),
+                  f"{disk['total']/1024**3:.2f}",
+                  f"{disk['used']/1024**3:.2f}",
+                  f"{disk['available']/1024**3:.2f}",
+                  f"{disk['percentage']}%"
+              ])
+
+          if disk_values:
+              make_table(
+                  disk_table,
+                  widths=[
+                      3.0*cm, 2.0*cm, 2.0*cm,
+                      2.0*cm, 2.0*cm, 2.0*cm
+                  ]
+              )
+
+              fig, ax = plt.subplots(figsize=(7, 3.5))
+
+              labels = [x['mount'] for x in disk_values]
+              values = [x['percentage'] for x in disk_values]
+
+              bars = ax.bar(labels, values)
+
+              ax.set_ylim(0, 100)
+              ax.set_ylabel('Utilization (%)')
+              ax.set_title('Filesystem Utilization')
+
+              ax.axhline(WARNING, linestyle='--', label='Warning')
+              ax.axhline(CRITICAL, linestyle=':', label='Critical')
+
+              ax.tick_params(axis='x', rotation=30)
+              ax.bar_label(bars, fmt='%.1f%%')
+              ax.legend()
+
+              fig.tight_layout()
+
+              chart = os.path.join(BASE, 'filesystems.png')
+              fig.savefig(chart, dpi=140)
+              plt.close(fig)
+
+              story.append(Spacer(1, 10))
+              story.append(Image(
+                  chart,
+                  width=16*cm,
+                  height=8*cm
+              ))
+          else:
+              story.append(Paragraph(
+                  'No filesystems available for analysis.',
+                  styles['Normal']
+              ))
+
+          # 5. Load Average
+
+          section('5. System Load Average')
+
+          make_table([
+              ['Interval', 'Load Average'],
+              ['1 minute', safe(d['load_1'])],
+              ['5 minutes', safe(d['load_5'])],
+              ['15 minutes', safe(d['load_15'])]
+          ])
+
+          # 6. Nginx
+
+          section('6. Nginx Service Health')
+
+          nginx_status = (
+              'RUNNING'
+              if d['nginx_state'] == 'running'
+              else 'NOT RUNNING'
+          )
+
+          make_table([
+              ['Parameter', 'Result'],
+              ['Installed', safe(d['nginx_installed'])],
+              ['Service State', safe(nginx_status)],
+              ['Startup Enabled', safe(d['nginx_enabled'])],
+              ['Version', safe(d['nginx_version'])]
+          ])
+
+          # 7. Recommendations
+
+          section('7. Recommendations')
+
+          recommendations = []
+
+          if cpu >= WARNING:
+              recommendations.append(
+                  'Review CPU consumption.'
+              )
+
+          if ram >= WARNING:
+              recommendations.append(
+                  'Review RAM consumption.'
+              )
+
+          for disk in disk_values:
+              if disk['percentage'] >= WARNING:
+                  recommendations.append(
+                      'Review filesystem ' + disk['mount'] +
+                      ': utilization is ' +
+                      str(disk['percentage']) + '%.'
+                  )
+
+          if not d['nginx_installed']:
+              recommendations.append(
+                  'Nginx is not installed or its executable was not found.'
+              )
+          elif d['nginx_state'] != 'running':
+              recommendations.append(
+                  'Investigate Nginx service availability.'
+              )
+
+          if not recommendations:
+              recommendations.append(
+                  'No alerts detected during this execution.'
+              )
+
+          for item in recommendations:
+              story.append(Paragraph(
+                  '&bull; ' + safe(item),
+                  styles['Normal']
+              ))
+              story.append(Spacer(1, 5))
+
+          doc.build(story)
+
+          print('PDF generated successfully: ' + PDF)
+          print('Overall status: ' + overall)
+
+    # =====================================================
+    # 9. GENERATE PDF REPORT
+    # =====================================================
+
+    - name: Generate PDF report
+      ansible.builtin.command:
+        cmd: >-
+          {{ python_venv }}
+          {{ report_dir }}/generate_report.py
+      register: pdf_result
+      changed_when: true
+
+    # =====================================================
+    # 10. DISPLAY RESULTS
+    # =====================================================
+
+    - name: Display Health Check results
+      ansible.builtin.debug:
+        msg:
+          - "======================================"
+          - "INFRASTRUCTURE HEALTH CHECK"
+          - "======================================"
+          - "Hostname: {{ ansible_hostname }}"
+          - "Operating System: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+          - "IP: {{ ansible_default_ipv4.address | default('N/A') }}"
+          - "CPU: {{ cpu_usage }}%"
+          - "RAM: {{ ram_usage }}%"
+          - "Load Average: {{ load_1 }} / {{ load_5 }} / {{ load_15 }}"
+          - "Uptime: {{ uptime_hours }} hours"
+          - "Nginx installed: {{ nginx_installed }}"
+          - "Nginx state: {{ nginx_state }}"
+          - "Nginx enabled: {{ nginx_enabled }}"
+          - "======================================"
+          - "PDF: {{ report_dir }}/healthcheck_{{ ansible_hostname }}.pdf"
+          - "{{ pdf_result.stdout }}"
