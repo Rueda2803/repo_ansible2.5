@@ -36,6 +36,12 @@
     - name: Recolectar estado de servicios
       ansible.builtin.service_facts:
 
+    - name: Obtener detalle completo del estado de Nginx (systemctl status)
+      ansible.builtin.command: systemctl status nginx --no-pager -l
+      register: nginx_systemctl_out
+      changed_when: false
+      failed_when: false
+
     - name: Definir estado de Nginx
       ansible.builtin.set_fact:
         nginx_status: "{{ ansible_facts.services['nginx.service'].state | default('no_instalado') }}"

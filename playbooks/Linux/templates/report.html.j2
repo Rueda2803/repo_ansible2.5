@@ -83,6 +83,9 @@
 
     <h2>3. Top 10 Procesos</h2>
     <pre>{{ proc_out.stdout }}</pre>
+    
+    <h3>Detalle de Systemd (systemctl status nginx)</h3>
+    <pre>{{ nginx_systemctl_out.stdout | default(nginx_systemctl_out.stderr) | default('El servicio nginx no se encuentra instalado.') }}</pre>
 </div>
 </body>
 </html>
