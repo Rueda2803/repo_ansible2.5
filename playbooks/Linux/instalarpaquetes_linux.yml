@@ -1,6 +1,7 @@
 ---
 - name: Instalar paquetes en Linux
   hosts: all
+  become: yes
   tasks:
   - name: Instalar paquetes necesarios
     ansible.builtin.dnf:
