@@ -7,7 +7,6 @@
     ansible.builtin.dnf:
       name:
         - git
-        - curl
         - vim
       state: latest
 
