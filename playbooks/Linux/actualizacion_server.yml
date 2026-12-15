@@ -1,6 +1,7 @@
 ---
 - name: Actualización de servidores
   hosts: all
+  become: true
   tasks:
     - name: Mensaje de actualización
       ansible.builtin.debug:
