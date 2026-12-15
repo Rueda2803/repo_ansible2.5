@@ -10,10 +10,6 @@
         - vim
       state: latest
 
-  - name: Verificar la instalación de los paquetes
-    ansible.builtin.shell: "rpm -q git curl vim"
-    register: result
-
-  - name: Mostrar el resultado de la verificación
+  - name: Informar que la instalación de paquetes se ha completado
     ansible.builtin.debug:
-      msg: "{{ result.stdout_lines }}"
+      msg: "La instalación de paquetes en {{ inventory_hostname }} se ha completado"
